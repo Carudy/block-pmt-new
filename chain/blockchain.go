@@ -62,6 +62,8 @@ type BlockChain struct {
 	EscrowOutDebits      []*core.EscrowDebit
 	EscrowOutActivations []*core.EscrowActivate
 	EscrowOutDeliveries  []*core.EscrowDelivery
+	// 轮次完成回报（仅 preempt_escrow）：源分片 Expired / 目的分片 Settled Debit 后生成。
+	EscrowOutDones []*core.EscrowRoundDone
 	// 交付事件（含 txid 列表），由 pbft 层落盘到 S*_escrow_tx.csv。
 	EscrowDeliverLogs []*core.EscrowDeliverLog
 
@@ -847,6 +849,28 @@ func (bc *BlockChain) getUpdatedTreeOfState(commit int, height int, txs []*core.
 	// preempt_escrow：执行 batch / quiesce / settle / debit。
 	// 注意：trie 变更在 commit==0/1 都执行；内存状态/outbox 只在 commit==1 写。
 	if bc.ChainConfig.IsPreemptEscrow() && escrow != nil {
+		// 0) quiesce：超时恢复终态（Expired）用于客户端轮次完成。
+		// 成功路径要等目的分片真正应用 Debit（见下面 Debit 分支）。
+		if commit == 1 {
+			for _, q := range escrow.Quiesces {
+				if q == nil || q.Status != params.EscrowExpired {
+					continue
+				}
+				rec := account.GetEscrowRecord(q.MigID)
+				if rec == nil || rec.SourceShard != selfShardID {
+					continue
+				}
+				bc.EscrowOutDones = append(bc.EscrowOutDones, &core.EscrowRoundDone{
+					MigID:       rec.MigID,
+					Account:     rec.Account,
+					SourceShard: rec.SourceShard,
+					DestShard:   rec.DestShard,
+					Status:      params.EscrowExpired,
+					Height:      height,
+				})
+			}
+		}
+
 		// 1) batch 只更新源分片迁移记录的已授权游标，不移动资金。
 		for _, b := range escrow.Batches {
 			if commit != 1 || b == nil {
@@ -1088,6 +1112,16 @@ func (bc *BlockChain) getUpdatedTreeOfState(commit int, height int, txs []*core.
 				}
 				account.FinalizePending(d.MigID, d.Status == params.EscrowExpired)
 				account.MarkTerminal(d.MigID)
+				if d.Status == params.EscrowSettled {
+					bc.EscrowOutDones = append(bc.EscrowOutDones, &core.EscrowRoundDone{
+						MigID:       d.MigID,
+						Account:     p.Account,
+						SourceShard: p.SourceShard,
+						DestShard:   p.DestShard,
+						Status:      params.EscrowSettled,
+						Height:      height,
+					})
+				}
 			}
 		}
 	}

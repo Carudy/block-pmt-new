@@ -252,6 +252,18 @@ func GetEscrowRemaining(migID string, nonce uint64) *EscrowTx {
 	return nil
 }
 
+// EscrowRoundDone 是分片向客户端回报的“本轮某个迁移实例已完成必要交接”。
+// 成功（Settled）仅在目的分片应用 Debit 后生成；超时（Expired）按源分片恢复终态生成。
+// 仅 preempt_escrow 使用。
+type EscrowRoundDone struct {
+	MigID       string
+	Account     string
+	SourceShard int
+	DestShard   int
+	Status      params.EscrowStatus
+	Height      int
+}
+
 // EscrowDelivery 是目的分片结算完成后，发给远端收款方所在分片的系统交付。
 type EscrowDelivery struct {
 	MigID     string

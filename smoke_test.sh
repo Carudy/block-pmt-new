@@ -71,7 +71,7 @@ echo "-- gofmt"
 fmt_files="account/escrow_state.go account/escrow_state_test.go
 core/escrow.go core/escrowpool.go core/escrow_test.go core/txpool.go core/block.go core/txmig2.go
 chain/blockchain.go
-pbft/escrow.go pbft/pbft.go pbft/pbftsingle.go pbft/client.go pbft/cmd.go
+pbft/escrow.go pbft/escrow_round.go pbft/escrow_round_test.go pbft/pbft.go pbft/pbftsingle.go pbft/client.go pbft/cmd.go
 shard/shard.go"
 existing=""
 for f in $fmt_files; do

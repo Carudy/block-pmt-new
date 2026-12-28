@@ -86,6 +86,7 @@ func RunClient(path string) {
 	escrowFinishOnce = false
 	escrowClientEpoch = 0
 	escrowStartTime = 0
+	escrowRound.resetForEpoch(0)
 
 	account.Account2Shard = make(map[string]int)
 	account.InitEscrowState()
@@ -481,7 +482,10 @@ func handle(data []byte) {
 			if params.Config.PorC != "MONOXIDE" && params.Config.OnlyOnce > 0 && max_commit_block <= 0 && num_of_unfinished_migration == 0 && num_of_unfinished_migrated_TXs == 0 {
 				num_of_unfinished_migration = 1
 				num_of_unfinished_migrated_TXs = 1
-				params.Config.OnlyOnce--
+				if !params.Config.IsPreemptEscrow() {
+					// escrow 的预算在 CLPA 生成非空计划时才扣，空计划不算实际迁移。
+					params.Config.OnlyOnce--
+				}
 				SendMigrateWanted()
 			}
 			onlyOnce_lock.Unlock()
@@ -513,6 +517,9 @@ func handle(data []byte) {
 		if err != nil {
 			log.Panic(err)
 		}
+
+		escrowEmptyPlan := false
+		escrowPlanCount := 0
 
 		pending_tx_set_lock.Lock()
 		num_of_shard_not_sending_pending_lock.Lock()
@@ -625,8 +632,42 @@ func handle(data []byte) {
 				}
 			}
 			algorithmend := time.Now().UnixMilli()
-			num_of_unfinished_migration = len(new_addrs)
-			num_of_unfinished_migrated_TXs = len(new_addrs)
+			if params.Config.IsPreemptEscrow() {
+				var srcShards map[string]int
+				if len(new_addrs) != 0 {
+					srcShards = make(map[string]int, len(new_addrs))
+					account.Account2ShardLock.Lock()
+					for _, addr := range new_addrs {
+						if sid, ok := account.Account2Shard[addr]; ok {
+							srcShards[addr] = sid
+						}
+					}
+					account.Account2ShardLock.Unlock()
+				}
+				escrowClientLock.Lock()
+				epoch := escrowClientEpoch
+				if len(new_addrs) == 0 {
+					escrowRound.markEmptyPlan(epoch)
+					escrowEmptyPlan = true
+					// 先占位，阻止 cReply 在恢复倒计数前再次触发。
+					num_of_unfinished_migration = 1
+					num_of_unfinished_migrated_TXs = 1
+				} else if n, ok := escrowRound.registerPlan(epoch, new_addrs, new_addr2shard, srcShards); ok {
+					escrowPlanCount = n
+					num_of_unfinished_migration = n
+					num_of_unfinished_migrated_TXs = n
+				} else {
+					// 不应发生（已有活动计划或 epoch 不匹配）：按空计划处理，避免挂起。
+					escrowRound.markEmptyPlan(epoch)
+					escrowEmptyPlan = true
+					num_of_unfinished_migration = 1
+					num_of_unfinished_migrated_TXs = 1
+				}
+				escrowClientLock.Unlock()
+			} else {
+				num_of_unfinished_migration = len(new_addrs)
+				num_of_unfinished_migrated_TXs = len(new_addrs)
+			}
 
 			SendNewAddr2Shard(new_addrs, new_addr2shard)
 			s := fmt.Sprintf("%v %v", algorithmend-StartTime, algorithmend-algorithmbegin)
@@ -645,6 +686,18 @@ func handle(data []byte) {
 		// max_commit_lock.Unlock()
 		num_of_shard_not_sending_pending_lock.Unlock()
 		pending_tx_set_lock.Unlock()
+
+		if params.Config.IsPreemptEscrow() {
+			if escrowEmptyPlan {
+				finishEscrowEmptyPlan()
+			} else if escrowPlanCount > 0 {
+				consumeEscrowOnlyOnce()
+				escrowClientLock.Lock()
+				epoch := escrowClientEpoch
+				escrowClientLock.Unlock()
+				fmt.Printf("[escrow][round] plan epoch=%d planned=%d\n", epoch, escrowPlanCount)
+			}
+		}
 
 	case cNumOfMigratedTXsAddrs:
 		var NumOfMigratedTXsAddrs int
@@ -718,6 +771,13 @@ func handle(data []byte) {
 			delete(escrowTermEpoch, b.ShardID)
 		}
 		escrowClientLock.Unlock()
+
+	case cEscrowDone:
+		var d EscrowRoundDone
+		if err := json.Unmarshal(content, &d); err != nil {
+			log.Panic(err)
+		}
+		handleEscrowRoundDone(d)
 
 	default:
 		log.Panic()
@@ -851,6 +911,7 @@ func SendEscrowStart() {
 	escrowStartTime = time.Now().Unix()
 	escrowTermEpoch = make(map[string]int)
 	escrowBusyShards = make(map[string]bool)
+	escrowRound.resetForEpoch(epoch)
 	escrowClientLock.Unlock()
 
 	b, _ := json.Marshal(EscrowStart{Epoch: epoch})

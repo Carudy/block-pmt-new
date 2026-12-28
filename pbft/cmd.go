@@ -2,6 +2,7 @@ package pbft
 
 import (
 	"blockEmulator/core"
+	"blockEmulator/params"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -112,6 +113,18 @@ type EscrowStart struct {
 type EscrowBusy struct {
 	ShardID string
 	Epoch   int
+}
+
+// EscrowRoundDone 是分片向客户端回报的单个迁移实例完成事件。
+// 仅 preempt_escrow 使用；旧 schema 不处理该命令。
+type EscrowRoundDone struct {
+	Epoch       int
+	MigID       string
+	Account     string
+	SourceShard int
+	DestShard   int
+	Status      params.EscrowStatus
+	Height      int
 }
 
 type Mig2 struct {
@@ -226,6 +239,7 @@ const (
 	cEscrowTerm    command = "escrowTerm"
 	cEscrowStart   command = "escrowStart"
 	cEscrowBusy    command = "escrowBusy"
+	cEscrowDone    command = "escrowDone"
 )
 
 // 默认前十二位为命令名称

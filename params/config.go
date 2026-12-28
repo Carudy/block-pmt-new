@@ -218,11 +218,11 @@ var (
 		MaxCapSize:        500,
 		MaxRelayBlockSize: 10,
 		MinRelayBlockSize: 1,
-		Inject_speed:      2000,
+		Inject_speed:      500,
 		// Inject_speed:     2000,
 		Relay_interval:   1000,
 		Max_Commit:       100000,
-		Max_Commit_Block: 10,
+		Max_Commit_Block: 15,
 		// Max_Commit_Block:         30,
 		ClientSendTX:             true,
 		Stop_When_Migrating:      false,
@@ -245,8 +245,8 @@ var (
 		// Schema: SchemaLB,
 		// Schema: SchemaFTL,
 		// Schema: SchemaCaravan,
-		// Schema: SchemaPreemptEscrow,
-		Schema: SchemaPreempt,
+		Schema: SchemaPreemptEscrow,
+		// Schema: SchemaPreempt,
 		BankInitialBalance: new(big.Int).Exp(big.NewInt(10), big.NewInt(60), nil), // 10^60, 视为“无限”
 
 		// preempt_escrow 默认值。
@@ -258,7 +258,7 @@ var (
 		SettlementWaitBlocks:   2,
 		MaxEscrowBatchTxs:      0,
 		EscrowGapRepairBlocks:  0,
-		EscrowSkipConfirmedLost: false,
+		EscrowSkipConfirmedLost: true,
 	}
 
 	Init_addrs          = []string{}

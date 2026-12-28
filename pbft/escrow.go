@@ -586,6 +586,28 @@ func (p *Pbft) escrowAfterCommit(block *core.Block) {
 	}
 	p.Node.CurChain.EscrowOutDeliveries = nil
 
+	// 轮次完成回报（仅 preempt_escrow）：超时在源分片 Expired 终态上报，
+	// 成功路径在目的分片 Debit 提交后上报。
+	for _, done := range p.Node.CurChain.EscrowOutDones {
+		if done == nil {
+			continue
+		}
+		b, err := json.Marshal(EscrowRoundDone{
+			Epoch:       epoch,
+			MigID:       done.MigID,
+			Account:     done.Account,
+			SourceShard: done.SourceShard,
+			DestShard:   done.DestShard,
+			Status:      done.Status,
+			Height:      done.Height,
+		})
+		if err != nil {
+			continue
+		}
+		utils.TcpDial(jointMessage(cEscrowDone, b), params.ClientAddr)
+	}
+	p.Node.CurChain.EscrowOutDones = nil
+
 	// 所有 shard（包括空闲 shard）在收到 escrowStart 后都可上报 terminal。
 	escrowStateLock.Lock()
 	busy := escrowStarted && (!account.AllEscrowTerminal() || mptp != 0 || gated != 0 || normal != 0 || reliablePendingCount() != 0)
